@@ -1,7 +1,7 @@
 # The Invoice That Almost Got Paid
 ## SmartDocs Invoice Assistant — Shreyas Deshmukh
 
-> **Live demo:** _link added after Vercel deployment_  
+> **Live demo:** https://smartdocs-invoice-assistant.vercel.app/  
 > **GitHub:** _link added after push_  
 > **Demo video:** _link added in Sprint 8_
 
