@@ -5,17 +5,16 @@
  *
  * Review page — shows the extracted invoice data alongside the original preview.
  *
- * Data flow (Sprint 4):
+ * Data flow (Sprint 4 / 5):
  *   Upload page → /api/extract → stores ExtractedInvoice in sessionStorage
  *                             → navigates to /review/<id>
- *   This page reads sessionStorage["invoice:<id>"] and renders it.
+ *   This page reads sessionStorage["invoice:<id>"] and runs real validation
+ *   from lib/validation/ (pure functions, no AI, no network).
  *
  * Sprint 6 upgrade path:
  *   Replace sessionStorage reads with IndexedDB so data survives tab close.
  *   Add editable fields and re-validation on change.
- *
- * Note: validation logic (Sprint 5) will be wired in next sprint.
- *       For now a lightweight inline check surfaces obvious issues.
+ *   Pass stored invoices to detectDuplicates.
  */
 
 import { useEffect, useState } from "react";
@@ -23,14 +22,12 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import Card from "@/components/Card";
 import StatusBadge from "@/components/StatusBadge";
+import { runAllValidations } from "@/lib/validation";
 import type {
   ExtractedInvoice,
   ExtractedField,
-  InvoiceStatus,
   ValidationIssue,
 } from "@/lib/types";
-
-// ── Formatting helpers ────────────────────────────────────────────────────────
 
 function fmtCurrency(value: number | null, currency: string | null): string {
   if (value === null) return "—";
@@ -47,127 +44,6 @@ function fmtCurrency(value: number | null, currency: string | null): string {
 function fmtNumber(value: number | null): string {
   if (value === null) return "—";
   return value.toString();
-}
-
-// ── Lightweight validation (Sprint 5 will replace with full validation) ───────
-
-const ROUNDING_TOLERANCE = 0.02;
-
-function runBasicValidation(inv: ExtractedInvoice): {
-  status: InvoiceStatus;
-  issues: ValidationIssue[];
-} {
-  const issues: ValidationIssue[] = [];
-
-  // Required field checks
-  const required: Array<[string, ExtractedField<unknown>]> = [
-    ["Vendor name", inv.vendor.name],
-    ["Invoice number", inv.details.invoiceNumber],
-    ["Invoice date", inv.details.invoiceDate],
-    ["Currency", inv.details.currency],
-    ["Grand total", inv.summary.grandTotal],
-  ];
-
-  for (const [label, field] of required) {
-    if (field.value === null || field.value === "") {
-      issues.push({
-        id: `missing-${label.toLowerCase().replace(/\s+/g, "-")}`,
-        type: "missing_field",
-        title: `Missing field: ${label}`,
-        detail: `${label} could not be extracted from the invoice. Please enter it manually.`,
-      });
-    }
-  }
-
-  // Uncertainty checks
-  const allFields: Array<[string, ExtractedField<unknown>]> = [
-    ["Vendor name", inv.vendor.name],
-    ["Vendor address", inv.vendor.address],
-    ["Tax ID", inv.vendor.taxId],
-    ["Invoice number", inv.details.invoiceNumber],
-    ["Invoice date", inv.details.invoiceDate],
-    ["Due date", inv.details.dueDate],
-    ["Currency", inv.details.currency],
-    ["Grand total", inv.summary.grandTotal],
-    ["Subtotal", inv.summary.subtotal],
-  ];
-
-  for (const [label, field] of allFields) {
-    if (field.uncertain) {
-      issues.push({
-        id: `uncertain-${label.toLowerCase().replace(/\s+/g, "-")}`,
-        type: "uncertainty",
-        title: `Uncertain field: ${label}`,
-        detail:
-          field.note ??
-          `The AI flagged "${label}" as difficult to read or ambiguous. Verify against the original.`,
-      });
-    }
-  }
-
-  // Financial calculation check
-  const { subtotal, taxAmount, discount, grandTotal } = inv.summary;
-  if (
-    subtotal.value !== null &&
-    taxAmount.value !== null &&
-    discount.value !== null &&
-    grandTotal.value !== null
-  ) {
-    const calculated = subtotal.value + taxAmount.value - discount.value;
-    const diff = Math.abs(calculated - grandTotal.value);
-
-    if (diff > ROUNDING_TOLERANCE) {
-      issues.push({
-        id: "total-mismatch",
-        type: "calculation_mismatch",
-        title: "Total mismatch",
-        detail:
-          `Extracted subtotal ${fmtCurrency(subtotal.value, inv.details.currency.value)} ` +
-          `+ tax ${fmtCurrency(taxAmount.value, inv.details.currency.value)} ` +
-          `− discount ${fmtCurrency(discount.value, inv.details.currency.value)} ` +
-          `= ${fmtCurrency(calculated, inv.details.currency.value)}, ` +
-          `but extracted grand total is ${fmtCurrency(grandTotal.value, inv.details.currency.value)}. ` +
-          `Difference: ${fmtCurrency(diff, inv.details.currency.value)}. ` +
-          `Please verify the original invoice.`,
-      });
-    }
-  }
-
-  // Line item checks
-  for (const item of inv.lineItems) {
-    if (
-      item.quantity.value !== null &&
-      item.unitPrice.value !== null &&
-      item.lineTotal.value !== null
-    ) {
-      const expected = item.quantity.value * item.unitPrice.value;
-      const diff = Math.abs(expected - item.lineTotal.value);
-      if (diff > ROUNDING_TOLERANCE) {
-        issues.push({
-          id: `line-mismatch-${item.id}`,
-          type: "calculation_mismatch",
-          title: "Line item total mismatch",
-          detail:
-            `"${item.description.value ?? "Line item"}": ` +
-            `${fmtNumber(item.quantity.value)} × ${fmtCurrency(item.unitPrice.value, inv.details.currency.value)} ` +
-            `= ${fmtCurrency(expected, inv.details.currency.value)}, ` +
-            `but extracted total is ${fmtCurrency(item.lineTotal.value, inv.details.currency.value)}.`,
-        });
-      }
-    }
-  }
-
-  // Determine status
-  const hasMismatch = issues.some((i) => i.type === "calculation_mismatch");
-  const hasMissing = issues.some((i) => i.type === "missing_field");
-  const hasUncertainty = issues.some((i) => i.type === "uncertainty");
-
-  let status: InvoiceStatus = "ready_for_review";
-  if (hasMismatch || hasMissing || hasUncertainty) {
-    status = "needs_attention";
-  }
-
-  return { status, issues };
 }
 
 // ── Sub-components ────────────────────────────────────────────────────────────
@@ -307,7 +183,9 @@ export default function ReviewPage() {
 
   // ── Ready ────────────────────────────────────────────────────────────────
   const { invoice } = state;
-  const { status, issues } = runBasicValidation(invoice);
+  // Sprint 5: use real validation functions from lib/validation/
+  // Sprint 6 upgrade: pass stored invoices for duplicate detection
+  const { status, issues } = runAllValidations(invoice, []);
   const currency = invoice.details.currency.value;
   const isPdf = invoice.fileType === "application/pdf";
 
