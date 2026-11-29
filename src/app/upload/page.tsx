@@ -1,70 +1,74 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Card from "@/components/Card";
+import { useFileUpload, friendlySize } from "@/hooks/useFileUpload";
 
-type FileState = {
-  file: File;
-  previewUrl: string;
-} | null;
-
-const ACCEPTED_TYPES = ["application/pdf", "image/jpeg", "image/png"];
-const MAX_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
-
-function friendlySize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
+type ExtractionState =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "error"; message: string };
 
 export default function UploadPage() {
-  const [fileState, setFileState] = useState<FileState>(null);
-  const [isDragging, setIsDragging] = useState(false);
-  const [validationError, setValidationError] = useState<string | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const {
+    file,
+    previewUrl,
+    isDragging,
+    validationError,
+    inputRef,
+    handleRemove,
+    handleDrop,
+    handleDragOver,
+    handleDragLeave,
+    handleInputChange,
+  } = useFileUpload();
+
+  const [extraction, setExtraction] = useState<ExtractionState>({
+    status: "idle",
+  });
   const router = useRouter();
 
-  function validate(file: File): string | null {
-    if (!ACCEPTED_TYPES.includes(file.type))
-      return "Unsupported file type. Please upload a PDF, JPG, or PNG.";
-    if (file.size > MAX_SIZE_BYTES)
-      return `File is too large (${friendlySize(file.size)}). Maximum size is 10 MB.`;
-    return null;
-  }
+  async function handleExtract() {
+    if (!file) return;
 
-  function handleFile(file: File) {
-    const error = validate(file);
-    if (error) {
-      setValidationError(error);
-      setFileState(null);
-      return;
+    setExtraction({ status: "loading" });
+
+    try {
+      const body = new FormData();
+      body.append("file", file);
+
+      const res = await fetch("/api/extract", { method: "POST", body });
+
+      if (res.status === 501) {
+        // Sprint 3: extraction not yet implemented — go to review page
+        // Sprint 4: will use returned invoice ID
+        router.push("/review/demo");
+        return;
+      }
+
+      if (!res.ok) {
+        const data = (await res.json()) as { error?: string };
+        setExtraction({
+          status: "error",
+          message: data.error ?? `Server error (${res.status}). Please try again.`,
+        });
+        return;
+      }
+
+      const data = (await res.json()) as { id?: string };
+      router.push(`/review/${data.id ?? "demo"}`);
+    } catch {
+      setExtraction({
+        status: "error",
+        message:
+          "Network error — could not reach the server. Check your connection and try again.",
+      });
     }
-    setValidationError(null);
-    if (fileState?.previewUrl) URL.revokeObjectURL(fileState.previewUrl);
-    setFileState({ file, previewUrl: URL.createObjectURL(file) });
   }
 
-  function handleDrop(e: React.DragEvent<HTMLDivElement>) {
-    e.preventDefault();
-    setIsDragging(false);
-    const file = e.dataTransfer.files[0];
-    if (file) handleFile(file);
-  }
-
-  function handleRemove() {
-    if (fileState?.previewUrl) URL.revokeObjectURL(fileState.previewUrl);
-    setFileState(null);
-    setValidationError(null);
-    if (inputRef.current) inputRef.current.value = "";
-  }
-
-  // Sprint 4: this will call /api/extract and redirect to /review/[id]
-  function handleExtract() {
-    router.push("/review/demo");
-  }
-
-  const isPdf = fileState?.file.type === "application/pdf";
+  const isPdf = file?.type === "application/pdf";
+  const isLoading = extraction.status === "loading";
 
   return (
     <div className="max-w-2xl space-y-6">
@@ -77,21 +81,25 @@ export default function UploadPage() {
         </p>
       </div>
 
-      {/* Validation error */}
+      {/* Client-side validation error */}
       {validationError && (
         <div className="rounded-md bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
-          {validationError}
+          <strong>Invalid file:</strong> {validationError}
         </div>
       )}
 
-      {/* Drop zone (only shown when no file selected) */}
-      {!fileState && (
+      {/* API / network error */}
+      {extraction.status === "error" && (
+        <div className="rounded-md bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
+          <strong>Extraction failed:</strong> {extraction.message}
+        </div>
+      )}
+
+      {/* Drop zone (shown when no file selected) */}
+      {!file && (
         <div
-          onDragOver={(e) => {
-            e.preventDefault();
-            setIsDragging(true);
-          }}
-          onDragLeave={() => setIsDragging(false)}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
           onDrop={handleDrop}
           onClick={() => inputRef.current?.click()}
           className={`flex flex-col items-center justify-center border-2 border-dashed rounded-lg p-12 text-center cursor-pointer transition-colors ${
@@ -115,30 +123,30 @@ export default function UploadPage() {
             type="file"
             accept=".pdf,.jpg,.jpeg,.png"
             className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) handleFile(f);
-            }}
+            onChange={handleInputChange}
           />
         </div>
       )}
 
       {/* File selected: info + preview */}
-      {fileState && (
+      {file && previewUrl && (
         <Card title="Selected file">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
               <p className="text-sm font-medium text-gray-900 truncate">
-                {fileState.file.name}
+                {file.name}
               </p>
               <p className="text-xs text-gray-500 mt-0.5">
-                {friendlySize(fileState.file.size)} &middot;{" "}
-                {fileState.file.type}
+                {friendlySize(file.size)} &middot; {file.type}
               </p>
             </div>
             <button
-              onClick={handleRemove}
-              className="shrink-0 text-xs text-red-600 hover:underline font-medium"
+              onClick={() => {
+                handleRemove();
+                setExtraction({ status: "idle" });
+              }}
+              disabled={isLoading}
+              className="shrink-0 text-xs text-red-600 hover:underline font-medium disabled:opacity-40 disabled:cursor-not-allowed"
             >
               Remove
             </button>
@@ -148,14 +156,15 @@ export default function UploadPage() {
           <div className="mt-4 rounded-md overflow-hidden border border-gray-200 bg-gray-50">
             {isPdf ? (
               <embed
-                src={fileState.previewUrl}
+                src={previewUrl}
                 type="application/pdf"
                 className="w-full h-96"
+                title="Invoice PDF preview"
               />
             ) : (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src={fileState.previewUrl}
+                src={previewUrl}
                 alt="Invoice preview"
                 className="max-h-96 w-full object-contain p-2"
               />
@@ -165,17 +174,29 @@ export default function UploadPage() {
       )}
 
       {/* Action buttons */}
-      {fileState && (
+      {file && (
         <div className="flex gap-3">
           <button
             onClick={handleExtract}
-            className="flex-1 py-2.5 rounded-md bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 transition-colors"
+            disabled={isLoading}
+            className="flex-1 py-2.5 rounded-md bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 transition-colors disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2"
           >
-            Extract Invoice Data
+            {isLoading ? (
+              <>
+                <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                Extracting…
+              </>
+            ) : (
+              "Extract Invoice Data"
+            )}
           </button>
           <button
-            onClick={handleRemove}
-            className="px-4 py-2.5 rounded-md border border-gray-300 text-sm text-gray-700 hover:bg-gray-50 transition-colors"
+            onClick={() => {
+              handleRemove();
+              setExtraction({ status: "idle" });
+            }}
+            disabled={isLoading}
+            className="px-4 py-2.5 rounded-md border border-gray-300 text-sm text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
             Cancel
           </button>
@@ -190,3 +211,4 @@ export default function UploadPage() {
     </div>
   );
 }
+
