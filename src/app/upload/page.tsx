@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Card from "@/components/Card";
 import { useFileUpload, friendlySize } from "@/hooks/useFileUpload";
+import { saveInvoice, savePreview, getAllInvoices } from "@/lib/storage";
+import { runAllValidations } from "@/lib/validation";
 import type { ExtractedInvoice } from "@/lib/types";
 
 type ExtractionState =
@@ -58,14 +60,42 @@ export default function UploadPage() {
         return;
       }
 
-      // Store extracted invoice in sessionStorage for the Review page.
-      // Sprint 6 will migrate this to IndexedDB for persistence across tabs/sessions.
-      sessionStorage.setItem(
-        `invoice:${data.invoice.id}`,
-        JSON.stringify(data.invoice)
-      );
+      const invoice = data.invoice;
 
-      router.push(`/review/${data.invoice.id}`);
+      // ── 1. Run validation (with duplicate detection against stored invoices) ──
+      const allStored = getAllInvoices();
+      const { status, issues } = runAllValidations(invoice, allStored);
+
+      // ── 2. Persist to localStorage ────────────────────────────────────────────
+      try {
+        saveInvoice(invoice, status, issues);
+      } catch (storageErr) {
+        // Storage full — warn but don't block the clerk from reviewing
+        console.warn("[upload] Could not save invoice to storage:", storageErr);
+      }
+
+      // ── 3. Save image preview (not PDF — too large) ───────────────────────────
+      if (file.type !== "application/pdf" && previewUrl) {
+        try {
+          // Convert blob URL → base64 for persistent storage
+          const resp = await fetch(previewUrl);
+          const blob = await resp.blob();
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            if (typeof reader.result === "string") {
+              savePreview(invoice.id, reader.result);
+            }
+          };
+          reader.readAsDataURL(blob);
+        } catch {
+          // Preview storage failure is non-fatal
+        }
+      }
+
+      // ── 4. Also keep in sessionStorage for immediate access on Review page ────
+      sessionStorage.setItem(`invoice:${invoice.id}`, JSON.stringify(invoice));
+
+      router.push(`/review/${invoice.id}`);
     } catch {
       setExtraction({
         status: "error",
@@ -103,7 +133,7 @@ export default function UploadPage() {
         </div>
       )}
 
-      {/* Drop zone (shown when no file selected) */}
+      {/* Drop zone */}
       {!file && (
         <div
           onDragOver={handleDragOver}
@@ -211,7 +241,7 @@ export default function UploadPage() {
         </div>
       )}
 
-      {/* Loading state detail */}
+      {/* Loading detail */}
       {isLoading && (
         <div className="rounded-md bg-blue-50 border border-blue-200 px-4 py-3 text-sm text-blue-800">
           <strong>Extracting invoice data…</strong>
