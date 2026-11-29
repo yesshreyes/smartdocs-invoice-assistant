@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Card from "@/components/Card";
 import { useFileUpload, friendlySize } from "@/hooks/useFileUpload";
+import type { ExtractedInvoice } from "@/lib/types";
 
 type ExtractionState =
   | { status: "idle" }
@@ -39,16 +40,9 @@ export default function UploadPage() {
       body.append("file", file);
 
       const res = await fetch("/api/extract", { method: "POST", body });
-
-      if (res.status === 501) {
-        // Sprint 3: extraction not yet implemented — go to review page
-        // Sprint 4: will use returned invoice ID
-        router.push("/review/demo");
-        return;
-      }
+      const data = (await res.json()) as { invoice?: ExtractedInvoice; error?: string };
 
       if (!res.ok) {
-        const data = (await res.json()) as { error?: string };
         setExtraction({
           status: "error",
           message: data.error ?? `Server error (${res.status}). Please try again.`,
@@ -56,8 +50,22 @@ export default function UploadPage() {
         return;
       }
 
-      const data = (await res.json()) as { id?: string };
-      router.push(`/review/${data.id ?? "demo"}`);
+      if (!data.invoice) {
+        setExtraction({
+          status: "error",
+          message: "Unexpected server response. Please try again.",
+        });
+        return;
+      }
+
+      // Store extracted invoice in sessionStorage for the Review page.
+      // Sprint 6 will migrate this to IndexedDB for persistence across tabs/sessions.
+      sessionStorage.setItem(
+        `invoice:${data.invoice.id}`,
+        JSON.stringify(data.invoice)
+      );
+
+      router.push(`/review/${data.invoice.id}`);
     } catch {
       setExtraction({
         status: "error",
@@ -203,6 +211,16 @@ export default function UploadPage() {
         </div>
       )}
 
+      {/* Loading state detail */}
+      {isLoading && (
+        <div className="rounded-md bg-blue-50 border border-blue-200 px-4 py-3 text-sm text-blue-800">
+          <strong>Extracting invoice data…</strong>
+          <p className="mt-0.5 text-xs text-blue-600">
+            The document is being analysed by AI. This usually takes 5–15 seconds.
+          </p>
+        </div>
+      )}
+
       {/* Privacy notice */}
       <p className="text-xs text-gray-400">
         Files are processed securely on the server and are not stored. Only
@@ -211,4 +229,3 @@ export default function UploadPage() {
     </div>
   );
 }
-
