@@ -2,7 +2,7 @@
 
 > **Live demo:** https://smartdocs-invoice-assistant.vercel.app/  
 > **GitHub:** https://github.com/yesshreyes/smartdocs-invoice-assistant  
-> **Demo video:** _3–5 minute walkthrough link to be added after recording_
+> **Demo video:** https://drive.google.com/file/d/17nTVyiK6789btOadRfMNWrwWBmAvVsrd/view?usp=sharing
 
 ---
 
@@ -59,20 +59,37 @@ Full rationale is in [`docs/questions-and-assumptions.md`](docs/questions-and-as
 
 ### Screenshots
 
-**Dashboard**  
-![Dashboard](docs/screenshots/Dashboard.png)
+## Screenshots
 
-**Upload & Preview**  
-![Upload](docs/screenshots/Upload.png)
-
-**Review — Side-by-side Original Preview, Validation Warnings & Extracted Fields**  
-![Review Page Top](docs/screenshots/Review1.png)
-
-**Review — Editable Financial Summary, AI Notes & Review Actions**  
-![Review Page Bottom](docs/screenshots/Review2.png)
-
-**Invoice History & Status Filters**  
-![History](docs/screenshots/History.png)
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <strong>Dashboard</strong><br/>
+      <img src="docs/screenshots/Dashboard.png" width="420" alt="Dashboard"/>
+    </td>
+    <td align="center" width="50%">
+      <strong>Upload & Preview</strong><br/>
+      <img src="docs/screenshots/Upload.png" width="420" alt="Upload and Preview"/>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <strong>Review — Original & Validation</strong><br/>
+      <img src="docs/screenshots/Review1.png" width="420" alt="Review page top"/>
+    </td>
+    <td align="center" width="50%">
+      <strong>Review — Financial Summary & Actions</strong><br/>
+      <img src="docs/screenshots/Review2.png" width="420" alt="Review page bottom"/>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <strong>Invoice History</strong><br/>
+      <img src="docs/screenshots/History.png" width="420" alt="Invoice history"/>
+    </td>
+    <td></td>
+  </tr>
+</table>
 
 ### Tech stack
 - **Framework:** Next.js 15 (App Router, TypeScript)
@@ -88,17 +105,13 @@ Full rationale is in [`docs/questions-and-assumptions.md`](docs/questions-and-as
 
 ```mermaid
 flowchart TD
-    UI["1. Client UI (Next.js App Router)\nUpload · Review · Dashboard · History"]
-    API["2. Server API (/api/extract)\nValidates file (≤10 MB) & holds GEMINI_API_KEY"]
-    AI["3. AI Vision (Gemini 3 Flash)\nIn-memory base64 → Structured JSON + Zod check"]
-    VAL["4. Pure Validation (src/lib/validation/)\nRequired fields · Math · Uncertainty · Duplicates"]
-    STORE["5. Browser Storage (localStorage)\nExtracted data · Clerk corrections · Review status"]
-
-    UI -->|"Upload PDF / Image"| API
-    API -->|"Extract fields"| AI
-    AI -->|"Validated JSON"| VAL
-    VAL -->|"Status + Issues"| STORE
-    STORE -->|"Clerk edits & re-validates"| UI
+    A["Client UI - Next.js"] --> B["API Route - File Validation"]
+    B --> C["Gemini AI - Invoice Extraction"]
+    C --> D["Zod - Schema Validation"]
+    D --> E["Business Validation Engine"]
+    E --> F["Browser Storage - localStorage"]
+    F --> G["Clerk Reviews and Edits"]
+    G --> E
 ```
 
 ### Local setup
@@ -178,4 +191,4 @@ I don't specialize in web development, so I used AI tools intentionally as an en
 
 ---
 
-## Demo: _[Add 3–5 minute video link here]_
+## Demo: https://drive.google.com/file/d/17nTVyiK6789btOadRfMNWrwWBmAvVsrd/view?usp=sharing
