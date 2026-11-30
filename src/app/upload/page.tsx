@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Card from "@/components/Card";
 import { useFileUpload, friendlySize } from "@/hooks/useFileUpload";
-import { saveInvoice, savePreview, getAllInvoices } from "@/lib/storage";
+import { saveInvoice, saveFilePreviewBlob, getAllInvoices } from "@/lib/storage";
 import { runAllValidations } from "@/lib/validation";
 import type { ExtractedInvoice } from "@/lib/types";
 
@@ -74,23 +74,8 @@ export default function UploadPage() {
         console.warn("[upload] Could not save invoice to storage:", storageErr);
       }
 
-      // ── 3. Save image preview (not PDF — too large) ───────────────────────────
-      if (file.type !== "application/pdf" && previewUrl) {
-        try {
-          // Convert blob URL → base64 for persistent storage
-          const resp = await fetch(previewUrl);
-          const blob = await resp.blob();
-          const reader = new FileReader();
-          reader.onloadend = () => {
-            if (typeof reader.result === "string") {
-              savePreview(invoice.id, reader.result);
-            }
-          };
-          reader.readAsDataURL(blob);
-        } catch {
-          // Preview storage failure is non-fatal
-        }
-      }
+      // ── 3. Save original file preview (PDF or image) in IndexedDB ──────────
+      await saveFilePreviewBlob(invoice.id, file);
 
       // ── 4. Also keep in sessionStorage for immediate access on Review page ────
       sessionStorage.setItem(`invoice:${invoice.id}`, JSON.stringify(invoice));

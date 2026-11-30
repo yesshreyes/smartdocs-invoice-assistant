@@ -32,6 +32,7 @@ import {
   updateInvoiceStatus,
   updateCorrections,
   getPreview,
+  getFilePreviewBlob,
   getAllInvoices,
   deleteInvoice,
   type FullStoredInvoice,
@@ -190,36 +191,60 @@ export default function ReviewPage() {
 
   // ── Load invoice ──────────────────────────────────────────────────────────
   useEffect(() => {
-    if (!id) { setPageState({ phase: "not_found" }); return; }
+    let active = true;
+    let objectUrl: string | null = null;
 
-    // 1. Try localStorage (persistent)
-    const stored = getInvoice(id);
-    if (stored) {
-      const preview = getPreview(id);
-      setPageState({ phase: "ready", record: stored, previewUrl: preview });
-      return;
-    }
-
-    // 2. Fall back to sessionStorage (same-tab, freshly extracted)
-    const raw = sessionStorage.getItem(`invoice:${id}`);
-    if (raw) {
-      try {
-        const extracted = JSON.parse(raw) as ExtractedInvoice;
-        const allStored = getAllInvoices();
-        const { status, issues } = runAllValidations(extracted, allStored);
-
-        // Save it now so subsequent loads use localStorage
-        saveInvoice(extracted, status, issues);
-
-        const record = getInvoice(id)!;
-        setPageState({ phase: "ready", record, previewUrl: null });
+    async function load() {
+      if (!id) {
+        setPageState({ phase: "not_found" });
         return;
-      } catch {
-        // Fall through
+      }
+
+      // 1. Try localStorage (persistent)
+      let record = getInvoice(id);
+
+      // 2. Fall back to sessionStorage (same-tab, freshly extracted)
+      if (!record) {
+        const raw = sessionStorage.getItem(`invoice:${id}`);
+        if (raw) {
+          try {
+            const extracted = JSON.parse(raw) as ExtractedInvoice;
+            const allStored = getAllInvoices();
+            const { status, issues } = runAllValidations(extracted, allStored);
+            saveInvoice(extracted, status, issues);
+            record = getInvoice(id);
+          } catch {
+            // Fall through
+          }
+        }
+      }
+
+      if (!record) {
+        if (active) setPageState({ phase: "not_found" });
+        return;
+      }
+
+      // 3. Load preview from IndexedDB (PDF or image) or legacy localStorage
+      let preview: string | null = getPreview(id);
+      if (!preview) {
+        const blob = await getFilePreviewBlob(id);
+        if (blob && active) {
+          objectUrl = URL.createObjectURL(blob);
+          preview = objectUrl;
+        }
+      }
+
+      if (active) {
+        setPageState({ phase: "ready", record, previewUrl: preview });
       }
     }
 
-    setPageState({ phase: "not_found" });
+    void load();
+
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
   }, [id]);
 
   // ── Re-validate after a correction ───────────────────────────────────────
@@ -364,12 +389,19 @@ export default function ReviewPage() {
                   alt="Original invoice"
                   className="w-full max-h-[600px] object-contain p-2"
                 />
+              ) : previewUrl && isPdf ? (
+                <embed
+                  src={previewUrl}
+                  type="application/pdf"
+                  className="w-full h-[600px]"
+                  title="Original invoice PDF preview"
+                />
               ) : isPdf ? (
                 <div className="h-[500px] flex flex-col items-center justify-center gap-3 text-gray-400 text-sm p-4 text-center">
                   <div className="text-4xl">📄</div>
                   <p className="font-medium text-gray-600">PDF document</p>
                   <p className="text-xs text-gray-400">
-                    Open the original PDF from your files to verify fields against the extracted data.
+                    Preview not available for this earlier upload. Re-upload to view inline.
                   </p>
                 </div>
               ) : (

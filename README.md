@@ -57,6 +57,23 @@ Full rationale is in [`docs/questions-and-assumptions.md`](docs/questions-and-as
 
 ## What I built and how to run it
 
+### Screenshots
+
+**Dashboard**  
+![Dashboard](docs/screenshots/Dashboard.png)
+
+**Upload & Preview**  
+![Upload](docs/screenshots/Upload.png)
+
+**Review — Side-by-side Original Preview, Validation Warnings & Extracted Fields**  
+![Review Page Top](docs/screenshots/Review1.png)
+
+**Review — Editable Financial Summary, AI Notes & Review Actions**  
+![Review Page Bottom](docs/screenshots/Review2.png)
+
+**Invoice History & Status Filters**  
+![History](docs/screenshots/History.png)
+
 ### Tech stack
 - **Framework:** Next.js 15 (App Router, TypeScript)
 - **Styling:** Tailwind CSS v4
@@ -71,29 +88,17 @@ Full rationale is in [`docs/questions-and-assumptions.md`](docs/questions-and-as
 
 ```mermaid
 flowchart TD
-    subgraph Browser["Browser (Next.js App Router)"]
-        D["Dashboard (/)"]
-        U["Upload (/upload)"]
-        R["Review (/review/[id])"]
-        H["History (/history)"]
-    end
+    UI["1. Client UI (Next.js App Router)\nUpload · Review · Dashboard · History"]
+    API["2. Server API (/api/extract)\nValidates file (≤10 MB) & holds GEMINI_API_KEY"]
+    AI["3. AI Vision (Gemini 3 Flash)\nIn-memory base64 → Structured JSON + Zod check"]
+    VAL["4. Pure Validation (src/lib/validation/)\nRequired fields · Math · Uncertainty · Duplicates"]
+    STORE["5. Browser Storage (localStorage)\nExtracted data · Clerk corrections · Review status"]
 
-    API["API Route: /api/extract (Server-side, holds GEMINI_API_KEY)"]
-    AI["Google Gemini Vision (gemini-3-flash-preview)"]
-    ZOD["Zod Schema Validation + 1 Retry"]
-    VAL["Domain Logic (src/lib/validation/ — Pure TypeScript)"]
-    STORE["Browser Storage (localStorage — Extracted Data & Clerk Edits)"]
-
-    U -->|"POST multipart/form-data"| API
-    API -->|"In-memory base64"| AI
-    AI -->|"Structured JSON"| ZOD
-    ZOD -->|"Validated ExtractedInvoice"| U
-    U -->|"Run checks + duplicate detection"| VAL
-    VAL -->|"ValidationResult"| STORE
-    STORE --> D
-    STORE --> H
-    STORE --> R
-    R -->|"Re-validate on clerk edit"| VAL
+    UI -->|"Upload PDF / Image"| API
+    API -->|"Extract fields"| AI
+    AI -->|"Validated JSON"| VAL
+    VAL -->|"Status + Issues"| STORE
+    STORE -->|"Clerk edits & re-validates"| UI
 ```
 
 ### Local setup

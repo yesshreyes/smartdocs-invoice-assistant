@@ -208,6 +208,7 @@ export function deleteInvoice(id: string): void {
     } catch {
       // Ignore
     }
+    void deleteFilePreviewBlob(id);
   }
 }
 
@@ -225,6 +226,7 @@ export function clearAllInvoices(): void {
       if (key?.startsWith("smartdocs:")) keys.push(key);
     }
     keys.forEach((k) => localStorage.removeItem(k));
+    void clearFilePreviewBlobs();
   } catch {
     // Ignore
   }
@@ -256,6 +258,96 @@ export function getPreview(id: string): string | null {
     return localStorage.getItem(`${PREVIEW_PREFIX}${id}`);
   } catch {
     return null;
+  }
+}
+
+// ── IndexedDB Blob preview storage (supports PDFs & large images) ─────────────
+
+const IDB_NAME = "smartdocs-previews";
+const IDB_STORE = "files";
+
+function openPreviewDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(IDB_STORE)) {
+        req.result.createObjectStore(IDB_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+/**
+ * Store a raw File/Blob (PDF or image) in IndexedDB so it can be previewed
+ * side-by-side on the Review page without hitting localStorage's 5 MB limit.
+ */
+export async function saveFilePreviewBlob(id: string, blob: Blob): Promise<void> {
+  if (!isClient() || typeof indexedDB === "undefined") return;
+  try {
+    const db = await openPreviewDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, "readwrite");
+      tx.objectStore(IDB_STORE).put(blob, id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // Non-fatal — extraction and metadata still work
+  }
+}
+
+/**
+ * Retrieve a stored File/Blob preview from IndexedDB.
+ */
+export async function getFilePreviewBlob(id: string): Promise<Blob | null> {
+  if (!isClient() || typeof indexedDB === "undefined") return null;
+  try {
+    const db = await openPreviewDb();
+    const blob = await new Promise<Blob | null>((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, "readonly");
+      const req = tx.objectStore(IDB_STORE).get(id);
+      req.onsuccess = () => resolve((req.result as Blob | undefined) ?? null);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return blob;
+  } catch {
+    return null;
+  }
+}
+
+async function deleteFilePreviewBlob(id: string): Promise<void> {
+  if (!isClient() || typeof indexedDB === "undefined") return;
+  try {
+    const db = await openPreviewDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, "readwrite");
+      tx.objectStore(IDB_STORE).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // Ignore
+  }
+}
+
+async function clearFilePreviewBlobs(): Promise<void> {
+  if (!isClient() || typeof indexedDB === "undefined") return;
+  try {
+    const db = await openPreviewDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, "readwrite");
+      tx.objectStore(IDB_STORE).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // Ignore
   }
 }
 
